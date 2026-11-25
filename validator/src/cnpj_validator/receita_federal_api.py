@@ -122,8 +122,7 @@ class ReceitaFederalAPI:
                     data = self._fazer_requisicao(url)
                     if api_name == 'brasilapi':
                         return self._parse_brasilapi(data)
-                    else:
-                        return self._parse_brasilapi(data)
+                    return self._parse_receitaws(data)
                 except Exception as e:
                     last_error = e
         if last_error:
@@ -132,8 +131,6 @@ class ReceitaFederalAPI:
 
     def _fazer_requisicao(self, url: str) -> dict:
         ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
         headers = {"User-Agent": "CNPJ-Validator/1.0 (Python)", "Accept": "application/json"}
         request = Request(url, headers=headers)
         try:
@@ -160,3 +157,54 @@ class ReceitaFederalAPI:
             if isinstance(socio, dict):
                 socios.append({'nome': socio.get('nome_socio', ''), 'qualificacao': socio.get('qualificacao_socio', ''), 'data_entrada': socio.get('data_entrada_sociedade', '')})
         return CNPJData(cnpj=data.get('cnpj', ''), razao_social=data.get('razao_social', ''), nome_fantasia=data.get('nome_fantasia', '') or '', situacao_cadastral=data.get('descricao_situacao_cadastral', ''), data_situacao_cadastral=data.get('data_situacao_cadastral', ''), motivo_situacao_cadastral=str(data.get('motivo_situacao_cadastral', '')), data_abertura=data.get('data_inicio_atividade', ''), porte=data.get('porte', ''), natureza_juridica=data.get('natureza_juridica', ''), cnae_principal={'codigo': data.get('cnae_fiscal', ''), 'descricao': data.get('cnae_fiscal_descricao', '')}, cnaes_secundarios=[], endereco={'logradouro': data.get('logradouro', ''), 'numero': data.get('numero', ''), 'complemento': data.get('complemento', ''), 'bairro': data.get('bairro', ''), 'municipio': data.get('municipio', ''), 'uf': data.get('uf', ''), 'cep': data.get('cep', '')}, telefone=data.get('ddd_telefone_1', ''), email=data.get('email', '') or '', capital_social=float(data.get('capital_social', 0) or 0), quadro_societario=socios, simples_nacional={'optante': data.get('opcao_pelo_simples', False)}, mei=data.get('opcao_pelo_mei', False) if data.get('opcao_pelo_mei') else False, raw_data=data)
+
+    def _parse_receitaws(self, data: dict) -> CNPJData:
+        if data.get('status') == 'ERROR':
+            raise ReceitaFederalAPIError(data.get('message', 'Erro na consulta ReceitaWS'), status_code=400)
+        ativ_principal = data.get('atividade_principal') or []
+        cnae_prim = ativ_principal[0] if isinstance(ativ_principal, list) and ativ_principal else {}
+        ativ_sec = [
+            {'codigo': a.get('code', ''), 'descricao': a.get('text', '')}
+            for a in (data.get('atividades_secundarias') or [])
+            if isinstance(a, dict)
+        ]
+        socios = [
+            {'nome': s.get('nome', ''), 'qualificacao': s.get('qual', '')}
+            for s in (data.get('qsa') or [])
+            if isinstance(s, dict)
+        ]
+        simples = data.get('simples') or {}
+        simei = data.get('simei') or {}
+        try:
+            capital = float(data.get('capital_social', 0) or 0)
+        except (TypeError, ValueError):
+            capital = 0.0
+        return CNPJData(
+            cnpj=data.get('cnpj', ''),
+            razao_social=data.get('nome', ''),
+            nome_fantasia=data.get('fantasia', '') or '',
+            situacao_cadastral=data.get('situacao', ''),
+            data_situacao_cadastral=data.get('data_situacao', ''),
+            motivo_situacao_cadastral=data.get('motivo_situacao', ''),
+            data_abertura=data.get('abertura', ''),
+            porte=data.get('porte', ''),
+            natureza_juridica=data.get('natureza_juridica', ''),
+            cnae_principal={'codigo': cnae_prim.get('code', ''), 'descricao': cnae_prim.get('text', '')},
+            cnaes_secundarios=ativ_sec,
+            endereco={
+                'logradouro': data.get('logradouro', ''),
+                'numero': data.get('numero', ''),
+                'complemento': data.get('complemento', ''),
+                'bairro': data.get('bairro', ''),
+                'municipio': data.get('municipio', ''),
+                'uf': data.get('uf', ''),
+                'cep': data.get('cep', ''),
+            },
+            telefone=data.get('telefone', ''),
+            email=data.get('email', '') or '',
+            capital_social=capital,
+            quadro_societario=socios,
+            simples_nacional={'optante': bool(simples.get('optante', False))},
+            mei=bool(simei.get('optante', False)),
+            raw_data=data,
+        )
