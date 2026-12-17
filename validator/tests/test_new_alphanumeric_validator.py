@@ -212,7 +212,9 @@ class TestNewAlphanumericCNPJValidator:
         assert result['valid'] is True
 
     def test_cnpj_numeric_compatibilidade(self):
-        result = NewAlphanumericCNPJValidator.validate("34.028.316/0001-03")
+        # CNPJ canônico de exemplo (dado fictício de teste, DV válido),
+        # mesmo fixture usado nos demais testes deste arquivo.
+        result = NewAlphanumericCNPJValidator.validate("11.222.333/0001-81")
         assert result['valid'] is True
         assert result['is_alphanumeric'] is False
 
